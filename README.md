@@ -8,7 +8,7 @@ In accounts receivable this check is often done by hand, line by line, in Excel.
 
 ## Result on the sample data
 
-500 invoices, 398 bank transactions (all data is made up):
+500 invoices, 398 bank transactions. All data is synthetic: the customers are fictional example companies (*Muster*, *Beispiel*, *Demo* = "example") and no real customer or bank data is used.
 
 | | |
 |---|---|
@@ -41,7 +41,7 @@ Applied to every payment, in this order:
 
 1. **Exact reference** – the bank reference contains the invoice number (spaces, dashes and upper/lower case are ignored).
 2. **Corrected reference** – the reference has a small typo (≥ 90 % similar to an invoice number) **and** the amount is exactly the invoice amount. If a typo happens to produce another real invoice number, the amount decides which invoice is meant.
-3. **Payer + amount** – no usable reference, but the payer is the customer (legal forms like GmbH/AG and umlauts are normalised, e.g. *FOERDERTECHNIK* = *Fördertechnik*) and the amount matches one of their open invoices exactly. The oldest open invoice is used first.
+3. **Payer + amount** – no usable reference, but the payer is the customer (legal forms like GmbH/AG and umlauts are normalised, e.g. *DEMO FOERDERTECHNIK* = *Demo Fördertechnik GmbH*) and the amount matches one of their open invoices exactly. The oldest open invoice is used first.
 4. Otherwise the payment is **unmatched** and goes to the review list. The tool never guesses when the amount does not fit.
 
 ## Bank statements in CAMT.053
@@ -121,3 +121,7 @@ tests/                    unit tests for matching, statuses, CAMT.053 and remind
 data/, output/            created when you run the two scripts (seed 42 reproduces
                           the numbers above exactly)
 ```
+
+## License
+
+MIT – see [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
 """Generate realistic, made-up invoice and bank statement data for testing.
 
-All companies, amounts and transactions are fictional.
+All companies, amounts and transactions are fictional (Muster/Beispiel/Demo = "example").
 
 Usage:
     python generate_sample_data.py --invoices 500 --seed 42
@@ -14,11 +14,11 @@ from pathlib import Path
 from camt053 import write_camt053
 
 CUSTOMERS = [
-    "Elbtal Maschinenbau GmbH", "Nordlicht Logistik AG", "Saxonia Engineering GmbH",
-    "Brückner Anlagentechnik KG", "Vogt & Partner Consulting", "Erzgebirge Metallbau GmbH",
-    "Dresdner Fördertechnik GmbH", "Lausitz Energy Services", "Mittweida Automation GmbH",
-    "Chemnitzer Werkzeugbau AG", "Zwickau Components GmbH", "Pirna Industrieservice",
-    "Freiberg Materials GmbH", "Görlitz Montage GmbH", "Riesa Stahlbau KG",
+    "Muster Maschinenbau GmbH", "Beispiel Logistik AG", "Demo Engineering GmbH",
+    "Muster Anlagentechnik KG", "Beispiel & Partner Consulting", "Muster Metallbau GmbH",
+    "Demo Fördertechnik GmbH", "Beispiel Energy Services", "Muster Automation GmbH",
+    "Demo Werkzeugbau AG", "Beispiel Components GmbH", "Muster Industrieservice",
+    "Demo Materials GmbH", "Beispiel Montage GmbH", "Muster Stahlbau KG",
 ]
 
 

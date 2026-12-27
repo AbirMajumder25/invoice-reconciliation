@@ -39,7 +39,7 @@ UMLAUTS = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"})
 
 
 def norm_name(text: str) -> str:
-    """'Dresdner Fördertechnik GmbH' and 'DRESDNER FOERDERTECHNIK' -> 'DRESDNERFOERDERTECHNIK'."""
+    """'Demo Fördertechnik GmbH' and 'DEMO FOERDERTECHNIK' -> 'DEMOFOERDERTECHNIK'."""
     t = str(text).upper().translate(UMLAUTS).replace("&", " ")
     t = re.sub(LEGAL_FORMS, " ", t)
     return re.sub(r"[^A-Z0-9]", "", t)
