@@ -11,6 +11,8 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
+from camt053 import write_camt053
+
 CUSTOMERS = [
     "Elbtal Maschinenbau GmbH", "Nordlicht Logistik AG", "Saxonia Engineering GmbH",
     "Brückner Anlagentechnik KG", "Vogt & Partner Consulting", "Erzgebirge Metallbau GmbH",
@@ -111,7 +113,10 @@ def main() -> None:
         w.writerow(["transaction_id", "booking_date", "payer", "amount_eur", "reference"])
         w.writerows(payments)
 
-    print(f"Wrote {len(invoices)} invoices and {len(payments)} bank transactions to {out}/")
+    write_camt053(payments, str(out / "bank_statement.camt053.xml"))
+
+    print(f"Wrote {len(invoices)} invoices and {len(payments)} bank transactions to {out}/ "
+          f"(bank statement as CSV and as CAMT.053 XML)")
 
 
 if __name__ == "__main__":

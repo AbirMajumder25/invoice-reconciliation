@@ -19,6 +19,9 @@ from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from camt053 import read_camt053
+from reminders import build_reminders, write_letters
+
 TOLERANCE = 0.01          # amounts within 1 cent count as equal
 FUZZY_REF_MIN = 0.90      # similarity needed to accept a reference with a typo
 FUZZY_NAME_MIN = 0.85     # similarity needed to accept a payer name
@@ -46,6 +49,11 @@ def similar(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+def payer_is(payer: str, customer: str) -> bool:
+    """Both already normalised with norm_name."""
+    return bool(payer) and (payer in customer or similar(payer, customer) >= FUZZY_NAME_MIN)
+
+
 def same_amount(a: float, b: float) -> bool:
     return abs(a - b) < TOLERANCE
 
@@ -59,7 +67,10 @@ def ref_candidates(reference: str) -> list[str]:
 # ---------------------------------------------------------------- matching
 def load(invoices_csv: str, bank_csv: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     inv = pd.read_csv(invoices_csv, parse_dates=["issue_date", "due_date"])
-    bank = pd.read_csv(bank_csv, parse_dates=["booking_date"], keep_default_na=False)
+    if str(bank_csv).lower().endswith(".xml"):      # CAMT.053 statement exported from the bank
+        bank = read_camt053(bank_csv)
+    else:
+        bank = pd.read_csv(bank_csv, parse_dates=["booking_date"], keep_default_na=False)
     inv["amount_eur"] = inv["amount_eur"].astype(float)
     bank["amount_eur"] = bank["amount_eur"].astype(float)
     return inv, bank
@@ -92,12 +103,14 @@ def match_payments(inv: pd.DataFrame, bank: pd.DataFrame) -> pd.DataFrame:
         if exact:
             hit, method = exact[0], "Exact reference"
             # a swapped digit can point to a *different* real invoice:
-            # if the amount fits another very similar open invoice better, use that one
+            # if another very similar open invoice of the same customer fits the amount exactly, use that one
             if not same_amount(p["amount_eur"], amount[hit]):
+                payer = norm_name(p["payer"])
                 for c in cands:
                     for nid, iid in ids.items():
                         if iid != hit and similar(c, nid) >= FUZZY_REF_MIN \
-                                and same_amount(p["amount_eur"], amount[iid]) and received[iid] == 0:
+                                and same_amount(p["amount_eur"], amount[iid]) and received[iid] == 0 \
+                                and payer_is(payer, customer[iid]):
                             hit, method = iid, "Corrected reference"
                             break
 
@@ -119,8 +132,7 @@ def match_payments(inv: pd.DataFrame, bank: pd.DataFrame) -> pd.DataFrame:
                 iid for iid in amount
                 if received[iid] == 0
                 and same_amount(p["amount_eur"], amount[iid])
-                and payer
-                and (payer in customer[iid] or similar(payer, customer[iid]) >= FUZZY_NAME_MIN)
+                and payer_is(payer, customer[iid])
             ]
             if options:
                 hit = min(options, key=lambda i: due[i])   # oldest open invoice first
@@ -204,7 +216,8 @@ def write_table(ws, df: pd.DataFrame, money_cols=(), date_cols=()) -> None:
     ws.auto_filter.ref = ws.dimensions
 
 
-def build_report(status: pd.DataFrame, payments: pd.DataFrame, as_of: date, path: str) -> None:
+def build_report(status: pd.DataFrame, payments: pd.DataFrame, as_of: date, path: str,
+                 reminders: pd.DataFrame | None = None) -> None:
     wb = Workbook()
 
     # Invoices sheet
@@ -249,6 +262,12 @@ def build_report(status: pd.DataFrame, payments: pd.DataFrame, as_of: date, path
     ws_rev = wb.create_sheet("Needs review")
     write_table(ws_rev, review, money_cols={"amount_eur"}, date_cols={"date"})
 
+    # Reminders sheet: which letter goes to whom
+    if reminders is not None:
+        ws_rem = wb.create_sheet("Reminders")
+        write_table(ws_rem, reminders.drop(columns=["letter"]),
+                    money_cols={"open_eur", "fee_eur", "total_due_eur"}, date_cols={"pay_by"})
+
     # Summary sheet (live Excel formulas, so it updates if someone edits the data)
     ws = wb.create_sheet("Summary", 0)
     n = len(status) + 1
@@ -280,12 +299,22 @@ def build_report(status: pd.DataFrame, payments: pd.DataFrame, as_of: date, path
         ("Unmatched payments", f'=COUNTIF({meth},"Unmatched")', "0"),
         ("Items to review", f"=COUNTA('Needs review'!A2:A{len(review) + 1})", "0"),
     ]
+    if reminders is not None:
+        k = len(reminders) + 1
+        rows += [
+            (None, None, None),
+            ("Reminders to send", f"=COUNTA(Reminders!A2:A{k})", "0"),
+            ("– payment reminders", f"=COUNTIF(Reminders!D2:D{k},1)", "0"),
+            ("– first reminders", f"=COUNTIF(Reminders!D2:D{k},2)", "0"),
+            ("– final reminders", f"=COUNTIF(Reminders!D2:D{k},3)", "0"),
+            ("Total to collect", f"=SUM(Reminders!H2:H{k})", EUR),
+        ]
     for label, value, fmt in rows:
         ws.append([label, value])
         if fmt:
             ws.cell(ws.max_row, 2).number_format = fmt
     ws["A1"].font = Font(bold=True, size=14)
-    for r in (4, 9, 17):
+    for r in (4, 9, 17, 23):
         ws.cell(r, 1).font = Font(bold=True)
     ws.column_dimensions["A"].width = 26
     ws.column_dimensions["B"].width = 18
@@ -298,16 +327,24 @@ def build_report(status: pd.DataFrame, payments: pd.DataFrame, as_of: date, path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--invoices", default="data/invoices.csv")
-    parser.add_argument("--bank", default="data/bank_statement.csv")
+    parser.add_argument("--bank", default="data/bank_statement.csv",
+                        help="bank statement as CSV or as CAMT.053 XML (.xml)")
     parser.add_argument("--as-of", default=date.today().isoformat(), help="report date, YYYY-MM-DD")
     parser.add_argument("--out", default="output/reconciliation_report.xlsx")
+    parser.add_argument("--letters", default="output/reminders", help="folder for the reminder letters")
+    parser.add_argument("--lang", choices=["de", "en"], default="de", help="language of the reminder letters")
+    parser.add_argument("--company", default="Muster Engineering GmbH", help="sender name on the letters")
+    parser.add_argument("--late-fee", type=float, default=40.0,
+                        help="fee added to final reminders (default 40 EUR, § 288 (5) BGB); 0 to switch off")
     args = parser.parse_args()
 
     as_of = date.fromisoformat(args.as_of)
     inv, bank = load(args.invoices, args.bank)
     payments = match_payments(inv, bank)
     status = invoice_status(inv, payments, as_of)
-    build_report(status, payments, as_of, args.out)
+    reminders = build_reminders(status, as_of, args.lang, args.company, args.late_fee)
+    build_report(status, payments, as_of, args.out, reminders)
+    letters = write_letters(reminders, args.letters)
 
     matched = (payments["match_method"] != "Unmatched").sum()
     print(f"Reconciled {len(inv)} invoices against {len(bank)} bank transactions (as of {as_of}).")
@@ -316,6 +353,8 @@ def main() -> None:
     print()
     print(status["status"].value_counts().to_string())
     print(f"\nOverdue amount: {status.loc[status.status == 'Overdue', 'open_eur'].sum():,.2f} EUR")
+    print(f"Reminder letters ({args.lang}): {letters} in {args.letters}/ "
+          f"- levels 1/2/3: {', '.join(str((reminders.level == i).sum()) for i in (1, 2, 3))}")
     print(f"Report written to {args.out}")
 
 
