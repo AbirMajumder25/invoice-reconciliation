@@ -22,10 +22,10 @@ def frames(invoices, payments):
 
 
 INVOICES = [
-    ["INV-2026-0001", "Elbtal Maschinenbau GmbH", "2026-09-01", "2026-10-01", 1000.00],
-    ["INV-2026-0002", "Nordlicht Logistik AG", "2026-09-01", "2026-10-01", 2500.00],
-    ["INV-2026-0003", "Dresdner Fördertechnik GmbH", "2026-09-01", "2026-10-01", 780.50],
-    ["INV-2026-0004", "Riesa Stahlbau KG", "2026-12-01", "2027-01-31", 400.00],
+    ["INV-2026-0001", "Muster Maschinenbau GmbH", "2026-09-01", "2026-10-01", 1000.00],
+    ["INV-2026-0002", "Beispiel Logistik AG", "2026-09-01", "2026-10-01", 2500.00],
+    ["INV-2026-0003", "Demo Fördertechnik GmbH", "2026-09-01", "2026-10-01", 780.50],
+    ["INV-2026-0004", "Muster Stahlbau KG", "2026-12-01", "2027-01-31", 400.00],
 ]
 
 
@@ -35,12 +35,12 @@ class MatchingRules(unittest.TestCase):
         return match_payments(inv, bank)
 
     def test_exact_reference(self):
-        out = self.run_case([["T1", "2026-10-01", "Elbtal", 1000.00, "Rechnung INV-2026-0001"]])
+        out = self.run_case([["T1", "2026-10-01", "Muster Maschinenbau", 1000.00, "Rechnung INV-2026-0001"]])
         self.assertEqual(out.loc[0, "invoice_id"], "INV-2026-0001")
         self.assertEqual(out.loc[0, "match_method"], "Exact reference")
 
     def test_reference_with_typo(self):
-        out = self.run_case([["T1", "2026-10-01", "Nordlicht", 2500.00, "RE INV-2026-002"]])
+        out = self.run_case([["T1", "2026-10-01", "Beispiel Logistik", 2500.00, "RE INV-2026-002"]])
         self.assertEqual(out.loc[0, "invoice_id"], "INV-2026-0002")
         self.assertEqual(out.loc[0, "match_method"], "Corrected reference")
 
@@ -49,7 +49,7 @@ class MatchingRules(unittest.TestCase):
         self.assertEqual(out.loc[0, "match_method"], "Unmatched")
 
     def test_payer_and_amount_without_reference(self):
-        out = self.run_case([["T1", "2026-10-01", "DRESDNER FOERDERTECHNIK", 780.50, "Zahlung"]])
+        out = self.run_case([["T1", "2026-10-01", "DEMO FOERDERTECHNIK", 780.50, "Zahlung"]])
         self.assertEqual(out.loc[0, "invoice_id"], "INV-2026-0003")
         self.assertEqual(out.loc[0, "match_method"], "Payer + amount")
 
@@ -58,7 +58,7 @@ class MatchingRules(unittest.TestCase):
         self.assertEqual(out.loc[0, "match_method"], "Unmatched")
 
     def test_umlauts_are_normalised(self):
-        self.assertEqual(norm_name("Dresdner Fördertechnik GmbH"), norm_name("DRESDNER FOERDERTECHNIK"))
+        self.assertEqual(norm_name("Demo Fördertechnik GmbH"), norm_name("DEMO FOERDERTECHNIK"))
 
 
 class Statuses(unittest.TestCase):
@@ -69,9 +69,9 @@ class Statuses(unittest.TestCase):
 
     def test_all_statuses(self):
         s = self.statuses([
-            ["T1", "2026-10-01", "Elbtal", 1000.00, "INV-2026-0001"],      # paid
-            ["T2", "2026-10-01", "Nordlicht", 1000.00, "INV-2026-0002"],   # partial
-            ["T3", "2026-10-01", "Elbtal", 1000.00, "INV-2026-0001"],      # 0001 paid twice
+            ["T1", "2026-10-01", "Muster Maschinenbau", 1000.00, "INV-2026-0001"],      # paid
+            ["T2", "2026-10-01", "Beispiel Logistik", 1000.00, "INV-2026-0002"],   # partial
+            ["T3", "2026-10-01", "Muster Maschinenbau", 1000.00, "INV-2026-0001"],      # 0001 paid twice
         ])
         self.assertEqual(s["INV-2026-0001"], "Duplicate payment")
         self.assertEqual(s["INV-2026-0002"], "Partially paid")
@@ -79,21 +79,21 @@ class Statuses(unittest.TestCase):
         self.assertEqual(s["INV-2026-0004"], "Open")      # not due until 2027
 
     def test_overpaid(self):
-        s = self.statuses([["T1", "2026-10-01", "Elbtal", 1010.00, "INV-2026-0001"]])
+        s = self.statuses([["T1", "2026-10-01", "Muster Maschinenbau", 1010.00, "INV-2026-0001"]])
         self.assertEqual(s["INV-2026-0001"], "Overpaid")
 
 
 class Camt053(unittest.TestCase):
     def test_round_trip(self):
         import tempfile
-        rows = [["TX-1", "2026-10-01", "Elbtal Maschinenbau GmbH", "1000.00", "Rechnung INV-2026-0001"],
+        rows = [["TX-1", "2026-10-01", "Muster Maschinenbau GmbH", "1000.00", "Rechnung INV-2026-0001"],
                 ["TX-2", "2026-10-02", "M. Schulz", "12.50", ""]]
         with tempfile.TemporaryDirectory() as d:
             path = f"{d}/statement.xml"
             write_camt053(rows, path)
             df = read_camt053(path)
         self.assertEqual(list(df["transaction_id"]), ["TX-1", "TX-2"])
-        self.assertEqual(df.loc[0, "payer"], "Elbtal Maschinenbau GmbH")
+        self.assertEqual(df.loc[0, "payer"], "Muster Maschinenbau GmbH")
         self.assertAlmostEqual(df.loc[0, "amount_eur"], 1000.00)
         self.assertEqual(df.loc[0, "reference"], "Rechnung INV-2026-0001")
         self.assertEqual(df.loc[1, "reference"], "")
@@ -105,7 +105,7 @@ class Camt053(unittest.TestCase):
                '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-10-01</Dt></BookgDt>'
                "<AcctSvcrRef>OUT-1</AcctSvcrRef></Ntry>"
                '<Ntry><Amt Ccy="EUR">75.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-10-02</Dt></BookgDt>'
-               "<AcctSvcrRef>IN-1</AcctSvcrRef><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Riesa Stahlbau</Nm></Dbtr>"
+               "<AcctSvcrRef>IN-1</AcctSvcrRef><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Muster Stahlbau</Nm></Dbtr>"
                "</RltdPties><RmtInf><Ustrd>INV-2026-0004</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>"
                "</Stmt></BkToCstmrStmt></Document>")
         with tempfile.TemporaryDirectory() as d:
@@ -113,7 +113,7 @@ class Camt053(unittest.TestCase):
             Path(path).write_text(xml, encoding="utf-8")
             df = read_camt053(path)
         self.assertEqual(list(df["transaction_id"]), ["IN-1"])      # the DBIT entry is skipped
-        self.assertEqual(df.loc[0, "payer"], "Riesa Stahlbau")      # older camt.053.001.02 layout
+        self.assertEqual(df.loc[0, "payer"], "Muster Stahlbau")      # older camt.053.001.02 layout
 
 
 class Reminders(unittest.TestCase):
@@ -125,7 +125,7 @@ class Reminders(unittest.TestCase):
         self.assertEqual(level_for(31)[0], 3)
 
     def test_fee_only_on_final_reminder(self):
-        inv, bank = frames(INVOICES, [["T1", "2026-10-01", "Nordlicht", 1000.00, "INV-2026-0002"]])
+        inv, bank = frames(INVOICES, [["T1", "2026-10-01", "Beispiel Logistik", 1000.00, "INV-2026-0002"]])
         st = invoice_status(inv, match_payments(inv, bank), date(2026, 12, 31))
         rem = build_reminders(st, date(2026, 12, 31), "de", "Test GmbH", 40.0)
         self.assertEqual(set(rem["invoice_id"]), {"INV-2026-0001", "INV-2026-0002", "INV-2026-0003"})
