@@ -7,7 +7,9 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from camt053 import read_camt053, write_camt053  # noqa: E402
 from reconcile import invoice_status, match_payments, norm_name  # noqa: E402
+from reminders import build_reminders, level_for  # noqa: E402
 
 
 def frames(invoices, payments):
@@ -79,6 +81,66 @@ class Statuses(unittest.TestCase):
     def test_overpaid(self):
         s = self.statuses([["T1", "2026-10-01", "Elbtal", 1010.00, "INV-2026-0001"]])
         self.assertEqual(s["INV-2026-0001"], "Overpaid")
+
+
+class Camt053(unittest.TestCase):
+    def test_round_trip(self):
+        import tempfile
+        rows = [["TX-1", "2026-10-01", "Elbtal Maschinenbau GmbH", "1000.00", "Rechnung INV-2026-0001"],
+                ["TX-2", "2026-10-02", "M. Schulz", "12.50", ""]]
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/statement.xml"
+            write_camt053(rows, path)
+            df = read_camt053(path)
+        self.assertEqual(list(df["transaction_id"]), ["TX-1", "TX-2"])
+        self.assertEqual(df.loc[0, "payer"], "Elbtal Maschinenbau GmbH")
+        self.assertAlmostEqual(df.loc[0, "amount_eur"], 1000.00)
+        self.assertEqual(df.loc[0, "reference"], "Rechnung INV-2026-0001")
+        self.assertEqual(df.loc[1, "reference"], "")
+
+    def test_outgoing_payments_are_ignored(self):
+        import tempfile
+        xml = ('<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">'
+               "<BkToCstmrStmt><Stmt>"
+               '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-10-01</Dt></BookgDt>'
+               "<AcctSvcrRef>OUT-1</AcctSvcrRef></Ntry>"
+               '<Ntry><Amt Ccy="EUR">75.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-10-02</Dt></BookgDt>'
+               "<AcctSvcrRef>IN-1</AcctSvcrRef><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Riesa Stahlbau</Nm></Dbtr>"
+               "</RltdPties><RmtInf><Ustrd>INV-2026-0004</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>"
+               "</Stmt></BkToCstmrStmt></Document>")
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/old_version.xml"
+            Path(path).write_text(xml, encoding="utf-8")
+            df = read_camt053(path)
+        self.assertEqual(list(df["transaction_id"]), ["IN-1"])      # the DBIT entry is skipped
+        self.assertEqual(df.loc[0, "payer"], "Riesa Stahlbau")      # older camt.053.001.02 layout
+
+
+class Reminders(unittest.TestCase):
+    def test_levels(self):
+        self.assertEqual(level_for(1)[0], 1)
+        self.assertEqual(level_for(14)[0], 1)
+        self.assertEqual(level_for(15)[0], 2)
+        self.assertEqual(level_for(30)[0], 2)
+        self.assertEqual(level_for(31)[0], 3)
+
+    def test_fee_only_on_final_reminder(self):
+        inv, bank = frames(INVOICES, [["T1", "2026-10-01", "Nordlicht", 1000.00, "INV-2026-0002"]])
+        st = invoice_status(inv, match_payments(inv, bank), date(2026, 12, 31))
+        rem = build_reminders(st, date(2026, 12, 31), "de", "Test GmbH", 40.0)
+        self.assertEqual(set(rem["invoice_id"]), {"INV-2026-0001", "INV-2026-0002", "INV-2026-0003"})
+        row = rem.set_index("invoice_id").loc["INV-2026-0002"]       # 1500 € still open, 91 days late
+        self.assertEqual(row["level"], 3)
+        self.assertAlmostEqual(row["total_due_eur"], 1540.00)
+        self.assertIn("1.540,00 €", row["letter"])                   # German number format
+        self.assertIn("§ 288 Abs. 5 BGB", row["letter"])
+
+    def test_no_fee_when_switched_off(self):
+        inv, bank = frames(INVOICES, [])
+        st = invoice_status(inv, match_payments(inv, bank), date(2026, 12, 31))
+        rem = build_reminders(st, date(2026, 12, 31), "en", "Test GmbH", 0.0)
+        self.assertTrue((rem["fee_eur"] == 0).all())
+        self.assertNotIn("BGB", " ".join(rem["letter"]))
 
 
 if __name__ == "__main__":
