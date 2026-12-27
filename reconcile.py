@@ -333,7 +333,7 @@ def main() -> None:
     parser.add_argument("--out", default="output/reconciliation_report.xlsx")
     parser.add_argument("--letters", default="output/reminders", help="folder for the reminder letters")
     parser.add_argument("--lang", choices=["de", "en"], default="de", help="language of the reminder letters")
-    parser.add_argument("--company", default="Muster Engineering GmbH", help="sender name on the letters")
+    parser.add_argument("--company", default="Majumder Accounting Services", help="sender name on the letters")
     parser.add_argument("--late-fee", type=float, default=40.0,
                         help="fee added to final reminders (default 40 EUR, § 288 (5) BGB); 0 to switch off")
     args = parser.parse_args()

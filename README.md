@@ -90,7 +90,7 @@ python generate_sample_data.py --invoices 500 --seed 42
 
 # 2. reconcile, write the Excel report and the reminder letters
 python reconcile.py --invoices data/invoices.csv --bank data/bank_statement.camt053.xml \
-    --as-of 2026-12-31 --company "Muster Engineering GmbH" --lang de
+    --as-of 2026-12-31 --company "Majumder Accounting Services" --lang de
 
 #    the bank statement can also be a CSV:  --bank data/bank_statement.csv
 #    English letters:  --lang en      no late fee:  --late-fee 0
@@ -121,6 +121,11 @@ tests/                    unit tests for matching, statuses, CAMT.053 and remind
 data/, output/            created when you run the two scripts (seed 42 reproduces
                           the numbers above exactly)
 ```
+
+## Author
+
+**Abir Majumder** – M.Sc. Web Engineering, Technische Universität Chemnitz  
+[LinkedIn](https://www.linkedin.com/in/abir-majumder-633591213/) · [GitHub](https://github.com/AbirMajumder25)
 
 ## License
 
